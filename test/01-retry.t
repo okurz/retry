@@ -13,7 +13,7 @@ PATH=$BASHLIB$PATH
 
 source bash+ :std
 use Test::More
-plan tests 18
+plan tests 24
 
 PATH=$dir/..:$PATH
 
@@ -47,3 +47,17 @@ is $rc 0 'pass on last run is success'
 set +e; out=$(retry -r-1 -s 0 $dir/success_on_third.sh 2>&1); rc=$?; set -e
 like "$out" 'Retrying after sleeping' 'infinite retries without number of retries'
 is $rc 0 'pass on last run with infinite retries is success'
+
+set +e; out=$(retry -r 5 -s 0 -t 2 -- sh -c 'command sleep 10; false' 2>&1); rc=$?; set -e
+like "$out" 'Time budget of 2s exceeded' 'global deadline aborts a long try'
+is $rc 124 'global deadline returns the timeout status'
+
+set +e; out=$(retry -r 1 -s 0 -t 60 -- sh -c 'command sleep 1; false' 2>&1); rc=$?; set -e
+like "$out" 'Retrying up to 1 more' 'fast failure is retried within the deadline'
+is $rc 1 'retries still return the failure status'
+
+rm -f "$dir/slow-then-fast.sh.count"
+set +e; out=$(retry -r 3 -s 0 -t 8 $dir/slow-then-fast.sh 2>&1); rc=$?; set -e
+is $rc 0 'a slow try followed by fast failures can still succeed'
+is "$(cat $dir/slow-then-fast.sh.count)" 3 'all tries ran before the deadline'
+rm -f "$dir/slow-then-fast.sh.count"
