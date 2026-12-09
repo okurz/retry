@@ -43,6 +43,21 @@ timeout per execution:
 retry -- timeout 10 $cmd
 ```
 
+### Bounding the total time of all tries
+
+A timeout per execution still allows the whole retry loop to run much longer
+than an external deadline such as a CI job limit. Give `retry` an overall
+deadline in seconds instead:
+
+```
+retry --timeout 600 -- timeout 300 $cmd
+```
+
+Each try is bounded by the remaining budget, so no try runs past the deadline.
+When the deadline is reached, `retry` aborts the running try, prints a message
+and exits with status 124 without starting another try. This requires the
+`timeout` command.
+
 ### count-fail-ratio - simple statistics about retries
 
 Another tool provided is "count-fail-ratio" which can count fails, the fail

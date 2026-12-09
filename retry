@@ -12,13 +12,17 @@ options:
     -e,--exponential[=FACTOR]   Enable simple exponential back-off algorithm.
                                 Disabled by default, factor defaults to 2
                                 (binary exponential back-off).
+    -t,--timeout=SECONDS        Give up after SECONDS in total, counted from the
+                                first try. A running try is aborted when the
+                                deadline is reached. Requires the timeout
+                                command. Defaults to 0 (no limit).
     "
 }
 
 # parse arguments
 opts=$(getopt \
-    --options +h,r:,s:,e:: \
-    --longoptions help,retries:,sleep:,exponential:: \
+    --options +h,r:,s:,e::,t: \
+    --longoptions help,retries:,sleep:,exponential::,timeout: \
     --name "$(basename "$0")" -- "$@") || { usage ; exit 1; }
 
 eval set -- "$opts"
@@ -29,6 +33,7 @@ while [ $# -gt 0 ]; do
     -r | --retries     ) retries=$2; shift 2 ;;
     -s | --sleep       ) sleep=$2; shift 2 ;;
     -e | --exponential ) exponential=${2:-2}; shift 2 ;;
+    -t | --timeout     ) max_time=$2; shift 2 ;;
     --                 ) shift; break ;;
     *                  ) break ;;
   esac
@@ -36,13 +41,35 @@ done
 
 retries="${retries:-3}"
 sleep="${sleep:-3}"
+max_time="${max_time:-0}"
+start_time=$(date +%s)
+
+if [ "$max_time" -gt 0 ] && ! command -v timeout >/dev/null 2>&1; then
+    echo "retry: --timeout requires the timeout command" >&2
+    exit 1
+fi
 
 ret=0
 retries_msg=""
 while true; do
     ret=0
-    "$@" && exit
-    ret=$?
+    if [ "$max_time" -gt 0 ]; then
+        remaining=$(( max_time - ( $(date +%s) - start_time ) ))
+        if [ "$remaining" -le 0 ]; then
+            echo "Time budget of ${max_time}s exceeded" >&2
+            ret=124
+            break
+        fi
+        timeout --kill-after=10s "${remaining}s" "$@" && exit
+        ret=$?
+        if [ $(( $(date +%s) - start_time )) -ge "$max_time" ]; then
+            echo "Time budget of ${max_time}s exceeded" >&2
+            break
+        fi
+    else
+        "$@" && exit
+        ret=$?
+    fi
     if [ "$retries" = 0 ]; then
         break
     elif [ "$retries" != -1 ]; then
